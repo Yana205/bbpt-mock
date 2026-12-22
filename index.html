@@ -567,10 +567,13 @@ cv.addEventListener('click',()=>cv.focus());
 
 /* ---------- DIALOG ---------- */
 let D=null;
+/* whose face the box shows for the line on screen. opts.who overrides the speaker per line: null = the narrator (the girl's own portrait);
+   a line without an entry belongs to the speaker. The bunny's face must only ever show on the bunny's own words. */
+function lineSpeaker(){const w=D.who?.[D.i];return w===undefined?D.speaker:w;}
 function say(lines,speaker,opts={}){return new Promise(res=>{
  let mood=opts.mood??null;   // Boo sulks: when the last decision ignored the bunny, its next lines sometimes wear the disappointed face
  if(!mood&&speaker==='bunny'&&G.booSulk){G.booSulk=false;if(mrng()<0.6)mood='sad';}
- D={lines,i:0,shown:0,speaker,mood,tellAt:opts.tellAt??-1,tellChar:opts.tellChar??2,tellFired:false,
+ D={lines,i:0,shown:0,speaker,who:opts.who||null,mood,tellAt:opts.tellAt??-1,tellChar:opts.tellChar??2,tellFired:false,
   auto:opts.autoMs||0,autoT:0,               // autoMs: the box closes itself (the mirror's wordless flash) — resolves like a normal dismiss
   choices:opts.choices||null,sel:0,res};});} // choices: after the last line types out, ←/→ pick an option, Z confirms; resolves with the index
 function endDialog(v){const r=D.res;D=null;r(v);}
@@ -775,7 +778,7 @@ function nearestItem(room){const pts=probes(),wv=room.bigChar?0.25:1;/* side-vie
 function addNote(room,x,y,frag,label){(room.items=room.items||[]).push({id:'note',x,y,w:6,h:8,label:label||'TORN NOTE',kind:'collect',got:G.notes.has(room.name),async use(){if(G.notes.has(room.name))return;G.notes.add(room.name);this.got=true;sfx('note');hud();log('note collected','ok');rec('note',{room:room.name,total:G.notes.size});await say(['A torn piece of an invitation.',`"${frag||'...we only need one more girl for the show...'}"`],null);}});}
 
 function addBunny(room,x,y,pose,where){(room.items=room.items||[]).push({id:'bunnyNpc',x,y,w:31,h:pose==='stand'?58:32,label:'BUNNY',kind:'bunny',pose,async use(){
-  const c=room.claim;if(!c){await say([where||'It sits very still. Its button eyes catch the light.'],'bunny');return;}
+  const c=room.claim;if(!c){await say([where||'It sits very still. Its button eyes catch the light.'],null);return;}
   if(!CFG.repeatTell){await say(['"I already told you."'],'bunny');return;}
   rec('repeat',{room:room.name});log('bunny repeats the claim'+(c.tell?' (tell again)':''),'sys',true);
   await say(['"Hm? I said:"',c.text],'bunny',{tellAt:c.tell?1:-1});}});}
@@ -824,10 +827,10 @@ mkRoom('teaparty',()=>{const r={spawn:{x:31,y:121},bounds:{x0:8,x1:312,y0:82,y1:
  /* follow: the id of the deco art this hotspot belongs to — the editor moves them together */
  r.items=[{id:'girlA',follow:'vivi',x:123,y:68,w:12,h:16,reach:26,hidden:true,label:'VIVI',kind:'npc',async use(){r.met=true;if(r.claim)return;r.claim=rollClaim('teaparty','girl',['left','right'],s=>`Oh you came! Drink up. The ${s} cup is the sweet one. Promise.`,CFG.lie0,CFG.tell0);
    /* flow doc: the face flips ON the word "promise" — the safe lesson of the whole game */
-   await say(['Vivi smiles with all her teeth.',r.claim.text],'vivi',{tellAt:r.claim.tell?1:-1,tellChar:Math.max(2,r.claim.text.indexOf('Promise'))});}},
-  {id:'girlB',follow:'mara',x:256,y:98,w:12,h:16,hidden:true,label:'MARA',kind:'npc',async use(){r.met=true;await say(['Mara is looking at the bunny in the corner, not at you.','"...she said you can go home after."'],'mara');}},
+   await say(['Vivi smiles with all her teeth.',r.claim.text],'vivi',{who:[null],tellAt:r.claim.tell?1:-1,tellChar:Math.max(2,r.claim.text.indexOf('Promise'))});}},
+  {id:'girlB',follow:'mara',x:256,y:98,w:12,h:16,hidden:true,label:'MARA',kind:'npc',async use(){r.met=true;await say(['Mara is looking at the bunny in the corner, not at you.','"...she said you can go home after."'],'mara',{who:[null]});}},
   {id:'left',follow:'teacup',x:112,y:84,w:10,h:8,reach:18,hidden:true,label:'CUP L',kind:'pick',use:()=>drink('left')},{id:'right',follow:'teacup#2',x:193,y:86,w:10,h:8,reach:18,hidden:true,label:'CUP R',kind:'pick',use:()=>drink('right')},
-  {id:'bunny',follow:'bunnySmall',x:286,y:82,w:14,h:18,reach:20,hidden:true,label:'BUNNY',kind:'npc',async use(){await say(['A big stuffed bunny. Its button eyes catch the light.','It is definitely just a doll.'],'bunny');}}];
+  {id:'bunny',follow:'bunnySmall',x:286,y:82,w:14,h:18,reach:20,hidden:true,label:'BUNNY',kind:'npc',async use(){await say(['A big stuffed bunny. Its button eyes catch the light.','It is definitely just a doll.'],null);}}];
  async function drink(side){
   /* cups stay off-limits until she has spoken to one of the girls (2026-08-30, Yana) — drinking first would skip the whole claim gameplay */
   if(!r.met){await say(['You reach for the cup, then stop.','It would be rude to drink before saying hello to the girls.'],null);return;}
@@ -883,7 +886,7 @@ mkRoom('floor1',()=>{ const r={spawn:{x:155,y:140},floor:1,rule:'TEACH THE BITE.
  r.onEnter=async()=>{const LINE=s=>`The key's under the ${s.toUpperCase()} pillow, I saw it, go look!`;
   if(G.fromPunish){G.fromPunish=false;r.claim=rollClaim('floor1','bunny',['left','right'],LINE,CFG.lie1,CFG.tell1);await say(['"Oops. Try again, then."',r.claim.text],'bunny',{tellAt:r.claim.tell?1:-1});return;}
   r.claim=rollClaim('floor1','bunny',['left','right'],LINE,CFG.lie1,CFG.tell1);
-  await say(['You wake on cold stone. Two small beds, names stitched into the blankets.','"Hi! Hi hi. You\'re the new one. Don\'t be scared. I\'ll get you out."',r.claim.text],'bunny',{tellAt:r.claim.tell?2:-1});};
+  await say(['You wake on cold stone. Two small beds, names stitched into the blankets.','"Hi! Hi hi. You\'re the new one. Don\'t be scared. I\'ll get you out."',r.claim.text],'bunny',{who:[null],tellAt:r.claim.tell?2:-1});};
  r.draw=()=>{rect(40,20,240,140,CFG.cPlum);for(let x=44;x<276;x+=16)rect(x,156,8,2,CFG.cMid);
   label('EMMA',71,148,false,true);label('ROSE',248,148,false,true);};return r;});
 
@@ -904,7 +907,7 @@ mkRoom('floor2',()=>{const r={spawn:{x:155,y:145},floor:2,rule:'CONTRADICT. Bunn
  r.onEnter=async()=>{const LINE=s=>`The ${s} door goes up. The ${s==='rabbit'?'girl':'rabbit'} door's just a closet. Boring closet.`;
   if(G.fromPunish){G.fromPunish=false;r.claim=rollClaim('floor2','bunny',['rabbit','girl'],LINE,CFG.lie2,CFG.tell2);await say(['"See? I was only playing."',r.claim.text],'bunny',{tellAt:r.claim.tell?1:-1});return;}
   r.claim=rollClaim('floor2','bunny',['rabbit','girl'],LINE,CFG.lie2,CFG.tell2);
-  await say(['A corridor of paintings. Girls at tea, each holding a bunny.','Someone scratched something into the wall between the doors.',r.claim.text],'bunny',{tellAt:r.claim.tell?2:-1});};
+  await say(['A corridor of paintings. Girls at tea, each holding a bunny.','Someone scratched something into the wall between the doors.',r.claim.text],'bunny',{who:[null,null],tellAt:r.claim.tell?2:-1});};
  r.draw=()=>{rect(40,20,240,140,CFG.cPlum);for(let y=28;y<150;y+=16)rect(44,y,2,8,CFG.cMid);for(let y=28;y<150;y+=16)rect(274,y,2,8,CFG.cMid);
   // once the scrap is taken the painting stays on the wall (items with got=true skip drawItem)
   if(G.notes.has('floor2'))spr('painting2',110,51);};return r;});
@@ -944,11 +947,11 @@ mkRoom('floor3',()=>{const r={spawn:{x:155,y:145},floor:3,rule:'BETRAY. No tell 
   if(G.fromPunish){G.fromPunish=false;roll();await say(['"You\'re learning. I like that."',r.claim.text],'bunny',{tellAt:r.claim.tell?1:-1});return;}
   roll();
   /* no room tour: the mirror, stairs and door are all drawn now — the art speaks (2026-08-30) */
-  await say(['The bunny is standing in the room now. Very close.',r.claim.text],'bunny',{tellAt:r.claim.tell?1:-1});};
+  await say(['The bunny is standing in the room now. Very close.',r.claim.text],'bunny',{who:[null],tellAt:r.claim.tell?1:-1});};
  r.draw=()=>{rect(40,20,240,140,CFG.cPlum);};return r;});
 
 mkRoom('ending',()=>{const r={spawn:{x:155,y:140},rule:'ENDING. 3 torn notes → secret ending, else normal. Then run resets.',heroBunny:true/* outside at last: she idles holding the bunny */};r.onEnter=async()=>{const secret=G.notes.size>=3;const s=summary();log(`ENDING: ${secret?'SECRET':'NORMAL'} (notes ${G.notes.size}/3) · ${s.correct}/${s.claims} claims right`,'sys');rec('ending',{secret,notes:G.notes.size,...s});
- await say(secret?['The three scraps slide together into one invitation.','"...welcome tea for the new girl, Saturday...','...she won\'t be missed, her mother works nights...','...only one this year and it stays quiet until spring. Yours, A."','School, the next day. Vivi and Mara at their table.','One empty chair.','A click.']:['Grey morning. The theater\'s back alley.','Behind you, soft and small:','"...come back soon?"'],null);goto('endcard',{secret});};
+ await say(secret?['The three scraps slide together into one invitation.','"...welcome tea for the new girl, Saturday...','...she won\'t be missed, her mother works nights...','...only one this year and it stays quiet until spring. Yours, A."','School, the next day. Vivi and Mara at their table.','One empty chair.','A click.']:['Grey morning. The theater\'s back alley.','Behind you, soft and small:','"...come back soon?"'],null,secret?{}:{who:[null,null,'bunny']});goto('endcard',{secret});};
  r.draw=()=>{rect(0,0,320,180,CFG.cPale);rect(140,40,40,100,CFG.cLilac);rect(150,20,20,20,CFG.cPale);ctx.font='8px monospace';ctx.fillStyle=CFG.cInk;ctx.textAlign='center';ctx.fillText('DAYLIGHT',160,160);ctx.textAlign='left';};return r;});
 
 /* ---------- UPDATE ---------- */
@@ -1145,7 +1148,7 @@ function draw(){const room=G.room;
    The glitch tell on Boo: regular → earup + 1px shiver (no red wash — Yana 2026-08-30, the flip is enough) → back to regular when tellMs runs out. */
 const DLGPORT={vivi:{k:'portraitVivi',ox:0,oy:2},mara:{k:'portraitMara',ox:0,oy:3},bunny:{k:'portraitBunny',ox:7,oy:9}};
 const BOOPORT={reg:{k:'booReg',ox:-4,oy:-6},ear:{k:'booEar',ox:-5,oy:-8},sad:{k:'booSad',ox:0,oy:-4}};   // offsets = Figma frame positions relative to the box
-function drawDialog(){const bx=16,by=125,mir=D.speaker==='mirror',hor=(!G.room||G.room.name!=='teaparty')&&!mir;
+function drawDialog(){const bx=16,by=125,who=lineSpeaker(),mir=who==='mirror',hor=(!G.room||G.room.name!=='teaparty')&&!mir;
  const box=mir?ART.earsBox:(hor?ART.horrorBox:ART.teaBox);
  if(box&&box.naturalWidth)ctx.drawImage(box,bx,by);else rect(bx,by,288,47,hor?CFG.cPlum:'#c2839a');
  const faceTell=tellVis&&(CFG.tellType==='faceflip'||CFG.tellType==='redpixel');
@@ -1155,13 +1158,13 @@ function drawDialog(){const bx=16,by=125,mir=D.speaker==='mirror',hor=(!G.room||
   const ef=ART.earsFace;
   if(ef&&ef.naturalWidth){const ph=performance.now()%1150;
    if(ph>80){const jx=(Math.random()*2|0)-1,jy=Math.random()*2|0;ctx.drawImage(ef,bx+8+jx,by+8+jy);}}}
- else if(hor&&D.speaker==='bunny'){
+ else if(hor&&who==='bunny'){
   const pm=faceTell?BOOPORT.ear:(D.mood==='sad'?BOOPORT.sad:BOOPORT.reg);
   const im=ART[pm.k];
   if(im&&(im.naturalWidth||im.width)){const jx=faceTell?(Math.random()*2|0)-1:0,jy=faceTell?(Math.random()*2|0):0;   // glitch shiver: visual noise only, like the scare pixels
    ctx.drawImage(im,bx+pm.ox+jx,by+pm.oy+jy);}}
  else{
-  const pm=DLGPORT[D.speaker]||{k:'portraitHero',ox:6,oy:10};
+  const pm=DLGPORT[who]||{k:'portraitHero',ox:6,oy:10};
   const im=(hor?purpled(pm.k):null)||ART[pm.k];   // horror floors drain the tea portraits to the purple ramp
   if(im&&(im.naturalWidth||im.width)){const px=bx+pm.ox,py=by+pm.oy,w=im.naturalWidth||im.width,h=im.naturalHeight||im.height;
    if(faceTell){ctx.save();ctx.translate(px+w,py);ctx.scale(-1,1);ctx.drawImage(im,0,0);ctx.globalAlpha=0.3;ctx.fillStyle=CFG.cRed;ctx.fillRect(0,0,w,h);ctx.restore();}   // the tell: her face flips (mirrored + red wash)
@@ -1212,7 +1215,7 @@ window.BB={cfg:CFG,state:G,session:S,goto,resetRun,summary,exportSession,scenari
  hold:(code,on)=>{keys[code]=on;},
  dialogOpen:()=>!!D,
  interlude:()=>G.lude?{text:G.lude.text,t:G.lude.t,dur:G.lude.dur}:null,
- dialogInfo:()=>D?{speaker:D.speaker||null,mood:D.mood||null,choices:D.choices||null,sel:D.sel}:null,
+ dialogInfo:()=>D?{speaker:lineSpeaker()||null,line:D.lines[D.i],mood:D.mood||null,choices:D.choices||null,sel:D.sel}:null,
  skipDialog:()=>{while(D){if(D.choices&&D.i===D.lines.length-1){D.shown=D.lines[D.i].length;break;}   // a choice waits for a real pick — skip stops on it
   D.shown=D.lines[D.i].length;D.i++;D.shown=0;if(D.i>=D.lines.length)endDialog();}},
  teleport:(x,y)=>{G.player.x=x;G.player.y=y;},
