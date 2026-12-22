@@ -505,10 +505,13 @@ scenSel.onchange=()=>applyScenario(scenSel.value);
 function syncScenario(){scenSel.value=CFG.scenario||'custom';document.getElementById('scenDesc').textContent=SCEN[CFG.scenario]?SCEN[CFG.scenario].desc:'Edited by hand — SHARE LINK still carries every value.';}
 
 /* ---------- SEEDED RNG ---------- */
-let rng=mulberry(CFG.seed);
+/* the shipped game rolls a new seed for every run, so the lies move around. The testbed and any ?seed= link keep CFG.seed: same seed = same run. */
+let runSeed=CFG.seed;
+function pickSeed(){runSeed=CFG.release&&!URLP.has('seed')?Math.floor(Math.random()*4294967296):CFG.seed;}
+let rng=mulberry(runSeed);
 function mulberry(a){a=a>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296;};}
-let mrng=mulberry((CFG.seed^0x51AB)>>>0);   // cosmetic side-stream (Boo's sulk face) — never steals rolls from the game rng
-function reseed(){rng=mulberry(CFG.seed);mrng=mulberry((CFG.seed^0x51AB)>>>0);}
+let mrng=mulberry((runSeed^0x51AB)>>>0);   // cosmetic side-stream (Boo's sulk face) — never steals rolls from the game rng
+function reseed(){pickSeed();rng=mulberry(runSeed);mrng=mulberry((runSeed^0x51AB)>>>0);}
 
 /* ---------- SESSION RECORDER ---------- */
 const S={startedAt:new Date().toISOString(),events:[],claims:[]};let openClaim=null;
@@ -562,7 +565,10 @@ addEventListener('keydown',e=>{if(e.target.tagName==='INPUT'||e.target.tagName==
   if(ED.sel&&ED.sel.t==='deco'&&(e.code==='Delete'||e.code==='Backspace')){delDeco();e.preventDefault();return;}}
  keys[e.code]=true;if(['KeyZ','Space','Enter'].includes(e.code))actPressed=true;if(e.code==='KeyX')atkPressed=true;if(e.code==='Escape')escPressed=true;
  if(!e.repeat&&(e.code==='ArrowLeft'||e.code==='KeyA'))navPressed=-1;if(!e.repeat&&(e.code==='ArrowRight'||e.code==='KeyD'))navPressed=1;});   // dialog choice nav (edge-triggered)
-addEventListener('keyup',e=>keys[e.code]=false);
+addEventListener('keyup',e=>{keys[e.code]=false;if(e.key==='Meta')dropKeys();});   // macOS sends no keyup for keys let go while Cmd is down
+/* once focus leaves the game the keyup goes elsewhere, so a held arrow would walk her forever */
+function dropKeys(){for(const k in keys)keys[k]=false;}
+addEventListener('blur',dropKeys);addEventListener('contextmenu',dropKeys);document.addEventListener('visibilitychange',()=>{if(document.hidden)dropKeys();});
 cv.addEventListener('click',()=>cv.focus());
 
 /* ---------- DIALOG ---------- */
@@ -613,7 +619,7 @@ document.getElementById('cPetal').onclick=()=>{G.petals=Math.min(CFG.petals,G.pe
 document.getElementById('cDolls').onclick=()=>{G.dolls=[];log('cheat: dolls cleared','sys');};
 document.getElementById('cUnlock').onclick=()=>{if(G.room)G.room.doors.forEach(d=>d.locked=false);log('cheat: doors unlocked','sys');};
 document.getElementById('cReveal').onclick=e=>{G.reveal=!G.reveal;e.target.classList.toggle('on',G.reveal);log(`cheat: reveal truth ${G.reveal?'on':'off'}`,'sys');};
-function resetRun(){reseed();G.petals=CFG.petals;G.key=false;G.plush=false;G.notes.clear();G.fromPunish=false;G.returnTo=null;G.tellSeen=false;log(`— run reset (seed ${CFG.seed}) —`,'sys');rec('reset',{seed:CFG.seed});goto(CFG.skipIntro?'floor1':'teaparty');}
+function resetRun(){reseed();G.petals=CFG.petals;G.key=false;G.plush=false;G.notes.clear();G.fromPunish=false;G.returnTo=null;G.tellSeen=false;log(`— run reset (seed ${runSeed}) —`,'sys');rec('reset',{seed:runSeed});goto(CFG.skipIntro?'floor1':'teaparty');}
 
 function rect(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,y,w,h);}
 /* draw a named ART sprite; s scales (nearest-neighbour, stays pixelated); flip mirrors horizontally */
@@ -838,23 +844,26 @@ mkRoom('teaparty',()=>{const r={spawn:{x:31,y:121},bounds:{x0:8,x1:312,y0:82,y1:
   await interlude('Your eyes close on their own.');goto('floor1');}
  r.onEnter=async()=>{await say(['New town. New school. A "welcome" tea party.','You are not sure why the popular girls invited you.'],null);};
  /* the one warm room — baked 1:1 from the friends' Figma frame (BB / Frame 1, 320×180, 2026-08-29).
-    Layer order and positions mirror the Figma document; sources in art/friends/figma-room/. */
+    Layer order and positions mirror the Figma document; sources in art/friends/figma-room/.
+    foot = where the piece meets the floor, below its own y: she is drawn behind it while her feet are higher than that
+    (things on the table share the table's foot, Mara and the bunny's chair share one, so their own order never flips).
+    solid = floor she cannot step on, relative to the piece: the table with its two chairs. */
  r.deco=[
   {k:'carpet',x:71,y:92},
-  {k:'chairFront',x:279,y:66},
+  {k:'chairFront',x:279,y:66,foot:63},
   {k:'windowLarge',x:61,y:10},
-  {k:'vivi',x:111,y:30,flip:true},
+  {k:'vivi',x:111,y:30,flip:true,foot:74},
   {k:'windowLarge',x:201,y:10},
-  {k:'mara',x:247,y:51},
-  {k:'chairSide',x:78,y:71},
-  {k:'chairSide',x:201,y:71,flip:true},
-  {k:'tableLong',x:101,y:80},
-  {k:'plate',x:165,y:82},
-  {k:'teacup',x:109,y:80},
-  {k:'teacup',x:190,y:82},
-  {k:'teapot',x:130,y:68},
+  {k:'mara',x:247,y:51,foot:78},
+  {k:'chairSide',x:78,y:71,foot:70},
+  {k:'chairSide',x:201,y:71,flip:true,foot:70},
+  {k:'tableLong',x:101,y:80,foot:61,solid:{x:-21,y:28,w:159,h:33}},
+  {k:'plate',x:165,y:82,foot:59},
+  {k:'teacup',x:109,y:80,foot:61},
+  {k:'teacup',x:190,y:82,foot:59},
+  {k:'teapot',x:130,y:68,foot:73},
   {k:'teaWall',x:0,y:0},
-  {k:'bunnySmall',x:284,y:76}];
+  {k:'bunnySmall',x:284,y:76,foot:53}];
  /* rendered strictly 1:1 — the Figma frame is natively 320×180, its proportions ARE the design (no scaling) */
  r.draw=()=>{rect(0,0,W,H,'#2a161d');rect(0,95,W,2,'#663a49');};   // friends' room bg: maroon walls+floor, floor line at y95 (pink-ramp exception)
  return r;});
@@ -955,6 +964,7 @@ mkRoom('ending',()=>{const r={spawn:{x:155,y:140},rule:'ENDING. 3 torn notes →
  r.draw=()=>{rect(0,0,320,180,CFG.cPale);rect(140,40,40,100,CFG.cLilac);rect(150,20,20,20,CFG.cPale);ctx.font='8px monospace';ctx.fillStyle=CFG.cInk;ctx.textAlign='center';ctx.fillText('DAYLIGHT',160,160);ctx.textAlign='left';};return r;});
 
 /* ---------- UPDATE ---------- */
+function onSolid(room,x,y){const p=G.player,fy=y+p.h;return(room.deco||[]).some(d=>{const s=d.solid;return s&&x+p.w>d.x+s.x&&x<d.x+s.x+s.w&&fy>d.y+s.y&&fy<d.y+s.y+s.h;});}
 let last=performance.now();
 function loop(now){const dt=Math.min(0.05,(now-last)/1000)*CFG.timeScale;last=now;update(dt);draw();requestAnimationFrame(loop);}
 function update(dt){if(tellVis){tellTimer-=dt;if(tellTimer<=0){tellVis=false;}}
@@ -974,7 +984,9 @@ function update(dt){if(tellVis){tellTimer-=dt;if(tellTimer<=0){tellVis=false;}}
  p.moving=!!(dx||dy);
  if(dx){p.dir=dx<0?'left':'right';p.face=p.dir;}else if(dy)p.dir=dy<0?'up':'down';
  const B=room.bounds||{x0:42,x1:276,y0:22,y1:158};   // rooms may override the walkable rect (tea party is full-bleed)
- p.x=Math.max(B.x0,Math.min(B.x1-p.w,p.x+dx*CFG.speed*dt*mv));p.y=Math.max(B.y0,Math.min(B.y1-p.h,p.y+dy*CFG.speed*dt*mv));
+ const nx=Math.max(B.x0,Math.min(B.x1-p.w,p.x+dx*CFG.speed*dt*mv)),ny=Math.max(B.y0,Math.min(B.y1-p.h,p.y+dy*CFG.speed*dt*mv));
+ const inside=onSolid(room,p.x,p.y);   // already on it (moved there in the editor)? then let her walk off
+ if(inside||!onSolid(room,nx,p.y))p.x=nx;if(inside||!onSolid(room,p.x,ny))p.y=ny;   // one axis at a time, so she slides along the edge
  if(p.hurt>0)p.hurt-=dt;
  if(G.atk.cd>0)G.atk.cd-=dt;
  if(atkPressed){atkPressed=false;fireShot();}
@@ -1006,7 +1018,8 @@ function fireShot(){if(!CFG.combat){log('X: combat is OFF in this scenario (Comb
 function overlap(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;}
 
 /* ---------- DRAW ---------- */
-function label(t,cx,y,hot,always){if(CFG.mode!=='designer'&&!hot&&!always)return;ctx.font='7px monospace';ctx.textAlign='center';ctx.fillStyle=hot?CFG.cPale:CFG.cLilac;ctx.fillText(t,Math.round(cx),Math.round(y));ctx.textAlign='left';}
+function label(t,cx,y,hot,always){if(hot||(CFG.mode!=='designer'&&!always))return;   // hot = hotTag draws it, on top of the girl
+ ctx.font='7px monospace';ctx.textAlign='center';ctx.fillStyle=CFG.cLilac;ctx.fillText(t,Math.round(cx),Math.round(y));ctx.textAlign='left';}
 function drawPlayer(p){
  /* horror floors: the friends' 4-direction walk sheets — walkSide 3×21×40 (faces right, flipped for left),
     walkUp 4×20×40, walkDown 4×24×41, 100ms cycle while moving. Standing still facing down = the heroIdle
@@ -1051,6 +1064,13 @@ function hotGlow(b){const a=0.65+0.25*Math.sin(performance.now()/200);ctx.save()
  ctx.globalAlpha=0.5;ctx.strokeStyle=CFG.cInk;ctx.strokeRect(b.x-1.5,b.y-1.5,b.w+3,b.h+3);   // dark inner line: reads on the pink art
  ctx.globalAlpha=a;ctx.strokeStyle=CFG.cPale;ctx.strokeRect(b.x-2.5,b.y-2.5,b.w+5,b.h+5);
  ctx.globalAlpha=a*0.35;ctx.strokeRect(b.x-4.5,b.y-4.5,b.w+9,b.h+9);ctx.restore();}
+/* the name of what Z will act on, on a dark plate drawn over everything. It goes above the glow box, or below it,
+   or under her feet: the first place that does not touch the girl, so neither ever hides the other */
+function girlBox(){const p=G.player,big=G.room.bigChar,w=big?37:26,h=big?74:42;return{x:p.x+p.w/2-w/2,y:p.y+p.h-h,w,h};}
+function hotTag(b,t){if(!t)return;ctx.save();ctx.font="8px 'Silkscreen',monospace";ctx.textAlign='left';const w=Math.ceil(ctx.measureText(t).width);
+ const x=Math.max(4,Math.min(W-w-4,Math.round(b.x+b.w/2-w/2))),g=girlBox();
+ const y=[b.y-8,b.y+b.h+14,g.y+g.h+10].find(y=>y>=9&&y<=H-3&&!overlap({x:x-3,y:y-7,w:w+5,h:9},g))??Math.max(9,b.y-8);
+ ctx.globalAlpha=0.85;rect(x-3,y-7,w+5,9,CFG.cInk);ctx.globalAlpha=1;ctx.fillStyle=CFG.cPale;ctx.fillText(t,x,y);ctx.restore();}
 function hotBox(it){if(it.follow&&G.room&&G.room.deco){const d=G.room.deco.find(x=>x._id===it.follow);if(d)return decoBox(d);}return{x:it.x,y:it.y,w:it.w,h:it.h};}
 function drawItem(it,hot){const k=it.kind||'npc';
  if(it.hidden){if(CFG.mode==='designer'){ctx.globalAlpha=0.4;rect(it.x,it.y,it.w,it.h,CFG.cLilac);ctx.globalAlpha=1;}if(it.label!=='')label(it.label||it.id.toUpperCase(),it.x+it.w/2,it.y+it.h+9,hot);return;}
@@ -1106,7 +1126,8 @@ function draw(){const room=G.room;
  if(cv.width!==nw){cv.width=nw;cv.height=nh;ctx.imageSmoothingEnabled=false;}
  ctx.setTransform(nw/W,0,0,nh/H,0,0);
  rect(0,0,W,H,CFG.cInk);if(!room)return;room.draw&&room.draw();
- if(room.deco)for(const d of room.deco)spr(d.k,d.x,d.y,d.flip,decoScale(room,d));
+ const inFront=d=>!room.nochar&&d.foot!=null&&G.player.y+G.player.h<d.y+d.foot,drawDeco=d=>spr(d.k,d.x,d.y,d.flip,decoScale(room,d));
+ for(const d of room.deco||[])if(!inFront(d))drawDeco(d);
  if(room.candle&&CFG.worldTells){const f=G.candleFlicker>0&&Math.floor(performance.now()/60)%2===0;rect(room.candle.x-1,room.candle.y,2,6,CFG.cPale);rect(room.candle.x-1,room.candle.y-3,2,3,f?CFG.cInk:CFG.cRed);label('CANDLE',room.candle.x,room.candle.y+13,false);}
  if(CFG.mode==='designer'){if(room.floor!=null){ctx.font='8px monospace';ctx.fillStyle=CFG.cLilac;ctx.fillText(`FLOOR ${room.floor} · ${['TEA PARTY','TEACH','CONTRADICT','BETRAY'][room.floor]}`,44,14);}else{ctx.font='8px monospace';ctx.fillStyle=CFG.cLilac;ctx.fillText(room.name.toUpperCase(),44,14);}}
  for(const d of room.doors){rect(d.x-2,d.y-2,d.w+4,d.h+10,CFG.cMid);rect(d.x,d.y,d.w,d.h+6,d.locked?CFG.cInk:CFG.cLilac);if(d.locked){rect(d.x+6,d.y+3,4,4,CFG.cRed);}label(d.label||d.id.toUpperCase(),d.x+d.w/2,d.y+d.h+14,near(d));
@@ -1129,8 +1150,10 @@ function draw(){const room=G.room;
     else ctx.drawImage(ART.charRef,dx,dy,w,h);}
    ctx.restore();}
   else drawPlayer(p);}
+ for(const d of room.deco||[])if(inFront(d))drawDeco(d);   // furniture she stands behind
  /* interact glow drawn ABOVE the player so it never hides behind the sprite; marks exactly what Z will act on */
- if(!room.nochar&&!D){if(hotIt)hotGlow(hotBox(hotIt));else{const hd=(room.doors||[]).find(d=>near(d));if(hd)hotGlow({x:hd.x-2,y:hd.y-2,w:hd.w+4,h:hd.h+10});}}
+ if(!room.nochar&&!D){const o=hotIt||(room.doors||[]).find(d=>near(d));
+  if(o){const b=hotIt?hotBox(o):{x:o.x-2,y:o.y-2,w:o.w+4,h:o.h+10};hotGlow(b);hotTag(b,o.label===''?'':o.label||o.id.toUpperCase());}}
  for(const s of G.shots){const x=Math.round(s.x)-1,y=Math.round(s.y)-1;rect(x,y,3,3,CFG.cPale);rect(x+1,y+1,1,1,CFG.cInk);}   // a flying button eye: pale disc, dark thread hole (readable on the plum floor)
  if(G.glow>0){ctx.fillStyle=CFG.cPale;ctx.globalAlpha=Math.min(0.16,G.glow*0.32);ctx.fillRect(0,0,W,H);ctx.globalAlpha=1;}
  if(G.scare>0){ctx.fillStyle=CFG.cRed;ctx.globalAlpha=Math.min(0.6,G.scare);ctx.fillRect(0,0,W,H);ctx.globalAlpha=1;ctx.fillStyle=CFG.cInk;for(let i=0;i<12;i++){const x=Math.floor(Math.random()*W),y=Math.floor(Math.random()*H);ctx.fillRect(x,y,3,3);}}
@@ -1228,7 +1251,7 @@ window.BB={cfg:CFG,state:G,session:S,goto,resetRun,summary,exportSession,scenari
  skipDialog:()=>{while(D){if(D.choices&&D.i===D.lines.length-1){D.shown=D.lines[D.i].length;break;}   // a choice waits for a real pick — skip stops on it
   D.shown=D.lines[D.i].length;D.i++;D.shown=0;if(D.i>=D.lines.length)endDialog();}},
  teleport:(x,y)=>{G.player.x=x;G.player.y=y;},
- roomClaim:()=>G.room?.claim||null,
+ girlBox,roomClaim:()=>G.room?.claim||null,seed:()=>runSeed,
  audio:{on:()=>CFG.sound,track:()=>MUS.track,set:setSound,musicOn:()=>CFG.sound&&CFG.musicOn,sfxOn:()=>CFG.sound&&CFG.sfxOn,toggle:toggleAudio},
  prod:{enter:enterProd,exit:exitProd,on:()=>PROD},
  music:{map:roomMusicMap,set:(room,t)=>{const m=roomMusicMap();if(t)m[room]=t;else delete m[room];CFG.roomMusic=Object.keys(m).length?JSON.stringify(m):'';saveCfg();musicSync();}},
