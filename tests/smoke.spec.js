@@ -822,39 +822,42 @@ test('dialog faces: the bunny shows only on its own lines, narration wears the g
   expect(await faces()).toEqual([null, 'bunny']);
 });
 
-for (const [faces, narration, bunny] of [
-  ['girl', { face: true, name: null }, { face: true, name: null }],
-  ['none', { face: false, name: null }, { face: true, name: null }],
-  ['names', { face: true, name: null }, { face: true, name: 'BUNNY' }],
-]) {
-  test(`dialog look "${faces}": narration and the bunny are told apart, the scratch keeps its tell`, async ({ page }) => {
-    const errors = [];
-    page.on('pageerror', e => errors.push(e.message));
-    const look = () => page.evaluate(() => { const { face, name } = BB.dialogInfo(); return { face, name }; });
-    // the portrait corner of the box: how many different colours were really painted there
-    const corner = () => page.evaluate(async () => {
-      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const d = document.getElementById('game').getContext('2d').getImageData(26 * 3, 136 * 3, 21, 60).data;
-      return new Set(Array.from({ length: d.length / 4 }, (_, i) => d.slice(i * 4, i * 4 + 3).join())).size;
-    });
-    const next = () => page.evaluate(async () => {
-      const from = BB.dialogInfo().line;
-      while (BB.dialogInfo().line === from) { BB.press('KeyZ'); await new Promise(r => requestAnimationFrame(r)); }
-    });
-    await page.goto(url + `?seed=1&room=floor3&faces=${faces}`);
-    await waitRoom(page, 'floor3');
-    expect(await look()).toEqual(narration);
-    if (narration.face) expect(await corner()).toBeGreaterThan(1);
-    else expect(await corner()).toBe(1);   // truly empty: no face and no blank portrait plate
-    await next();
-    expect(await look()).toEqual(bunny);
-    expect(await corner()).toBeGreaterThan(1);
-    await page.evaluate(() => BB.goto('floor2'));
-    await waitRoom(page, 'floor2');
-    await skip(page);
-    await page.evaluate(() => { BB.state.room.items.find(i => i.id === 'wallnote').use(); });
-    expect(await look()).toEqual({ face: true, name: null });   // its lie shows on the portrait
-    expect(await corner()).toBeGreaterThan(1);
-    expect(errors).toEqual([]);
+test('dialog names: speakers get a name line, narration and the wall scratch do not', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  const info = () => page.evaluate(() => { const { speaker, name } = BB.dialogInfo(); return [speaker, name]; });
+  // is anything really written on the name line? (the strip above the words, right of the portrait)
+  const written = () => page.evaluate(async () => {
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const d = document.getElementById('game').getContext('2d').getImageData(78 * 3, 133 * 3, 90, 15).data;
+    return new Set(Array.from({ length: d.length / 4 }, (_, i) => d.slice(i * 4, i * 4 + 3).join())).size > 1;
   });
-}
+  const next = () => page.evaluate(async () => {
+    const from = BB.dialogInfo().line;
+    while (BB.dialogInfo().line === from) { BB.press('KeyZ'); await new Promise(r => requestAnimationFrame(r)); }
+  });
+  const examine = id => page.evaluate(id => { BB.state.room.items.find(i => i.id === id).use(); }, id);
+  await page.goto(url + '?seed=1&room=teaparty');
+  await waitRoom(page, 'teaparty');
+  expect(await info()).toEqual([null, null]);
+  expect(await written()).toBe(false);
+  await skip(page);
+  for (const [id, who] of [['girlA', 'vivi'], ['girlB', 'mara']]) {
+    await examine(id);
+    expect(await info()).toEqual([null, null]);
+    await next();
+    expect(await info()).toEqual([who, who.toUpperCase()]);
+    expect(await written()).toBe(true);
+    await skip(page);
+  }
+  await page.evaluate(() => BB.goto('floor2'));
+  await waitRoom(page, 'floor2');
+  expect(await written()).toBe(false);
+  await next(); await next();
+  expect(await info()).toEqual(['bunny', 'BUNNY']);
+  expect(await written()).toBe(true);
+  await skip(page);
+  await examine('wallnote');
+  expect(await info()).toEqual(['note', null]);
+  expect(errors).toEqual([]);
+});
