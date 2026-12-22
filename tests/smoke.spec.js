@@ -861,3 +861,58 @@ test('dialog names: speakers get a name line, narration and the wall scratch do 
   expect(await info()).toEqual(['note', null]);
   expect(errors).toEqual([]);
 });
+
+test('dialog text is 24px and every line fits the box, longest claims included', async ({ page }) => {
+  // record what the dialog really draws: font, text and position (canvas pixels, 3 per art pixel)
+  await page.addInitScript(() => {
+    window.drawn = [];
+    const real = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (t, x, y) {
+      if (this.getTransform().a === 1 && this.canvas.id === 'game') window.drawn.push({ t, font: this.font, x, y, right: x + this.measureText(t).width });
+      return real.apply(this, arguments);
+    };
+  });
+  const check = async (room, prepare) => {
+    if (prepare) await page.evaluate(prepare);
+    await page.waitForFunction(() => BB.dialogOpen());
+    const lines = await page.evaluate(async () => {
+      const out = [], frame = () => new Promise(r => requestAnimationFrame(r));
+      while (BB.dialogOpen()) {
+        const { line, name } = BB.dialogInfo();
+        BB.press('KeyZ'); await frame(); await frame();          // finish typing
+        window.drawn = []; await frame(); await frame();
+        const seen = [...new Map(window.drawn.map(d => [d.t + d.y, d])).values()];
+        out.push({ line, name, seen });
+        BB.press('KeyZ'); await frame(); await frame();
+        if (BB.dialogInfo()?.choices) break;
+      }
+      return out;
+    });
+    for (const { line, name, seen } of lines) {
+      const words = seen.filter(d => d.t !== name || d.y > 137 * 3);
+      expect(words.map(d => d.t).join(' '), room).toBe(line);    // nothing cut off
+      for (const d of seen) {
+        expect(d.font).toContain('24px');
+        expect(d.right, line).toBeLessThanOrEqual((16 + 282) * 3);
+        expect(d.y - 15, line).toBeGreaterThanOrEqual((125 + 4) * 3);   // capitals are 15px tall
+        expect(d.y, line).toBeLessThanOrEqual((125 + 43) * 3);
+      }
+      if (name) expect(Math.min(...words.map(d => d.y)) - 15, line).toBeGreaterThan(136 * 3);   // clear of the name line
+    }
+    return lines.length;
+  };
+  await page.goto(url + '?seed=1&room=teaparty');
+  await waitRoom(page, 'teaparty');
+  await page.evaluate(() => document.fonts.ready);
+  let n = await check('tea party');
+  n += await check('vivi', () => { BB.state.room.items.find(i => i.id === 'girlA').use(); });
+  for (const seed of [1, 2, 3]) for (const room of ['floor1', 'floor2', 'dollroom', 'floor3']) {
+    await page.evaluate(([room, seed]) => { BB.cfg.seed = seed; BB.goto(room); }, [room, seed]);
+    await waitRoom(page, room);
+    n += await check(room);
+  }
+  // the longest line of all: the wrong pick on the stairs
+  const long = await page.evaluate(() => BB.wrapDialog('It was never a stairway. The steps climb into the dark and set you back down here.').length);
+  expect(long).toBe(3);
+  expect(n).toBeGreaterThan(25);
+});
