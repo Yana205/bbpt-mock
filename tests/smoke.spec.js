@@ -778,3 +778,86 @@ test('music: a global pick never leaks into the house — horror rooms stay on t
   await page.waitForFunction(() => BB.state.room && BB.state.room.name === 'teaparty');
   await page.waitForFunction(() => BB.audio.track() === 'musicbox');    // the pick still colors the facade
 });
+
+test('dialog faces: the bunny shows only on its own lines, narration wears the girl', async ({ page }) => {
+  // press through the open dialog like a player and note whose face each line wears
+  const faces = () => page.evaluate(async () => {
+    const out = [], frame = () => new Promise(r => requestAnimationFrame(r));
+    while (!BB.dialogOpen()) await frame();
+    while (BB.dialogOpen()) {
+      const { speaker, line } = BB.dialogInfo();
+      if (!out.length || out[out.length - 1][1] !== line) out.push([speaker, line]);
+      BB.press('KeyZ'); await frame(); await frame();
+    }
+    return out.map(([s]) => s);
+  });
+  const examine = id => page.evaluate(id => { BB.state.room.items.find(i => i.id === id).use(); }, id);
+  await page.goto(url + '?seed=1&room=teaparty');
+  await waitRoom(page, 'teaparty');
+  expect(await faces()).toEqual([null, null]);
+  await examine('girlA'); expect(await faces()).toEqual([null, 'vivi']);
+  await examine('girlB'); expect(await faces()).toEqual([null, 'mara']);
+  await examine('bunny'); expect(await faces()).toEqual([null, null]);
+  const expected = {
+    floor1: [null, 'bunny', 'bunny'],
+    floor2: [null, null, 'bunny'],
+    floor3: [null, 'bunny'],
+    ending: [null, null, 'bunny'],
+  };
+  for (const [room, who] of Object.entries(expected)) {
+    await page.evaluate(r => BB.goto(r), room);
+    await waitRoom(page, room);
+    expect(await faces(), room).toEqual(who);
+  }
+  await waitRoom(page, 'endcard');   // the ending moves on by itself; let that finish before jumping
+  await page.evaluate(() => BB.goto('dollroom'));
+  await waitRoom(page, 'dollroom');
+  expect(await faces()).toEqual(['bunny']);
+  await examine('bunnyNpc'); expect(await faces()).toEqual([null]);   // looking at it is not it talking
+  // a wrong pick: the narrator tells what you found, then the bunny answers with its own face
+  await page.evaluate(() => BB.goto('floor1'));
+  await waitRoom(page, 'floor1');
+  await faces();
+  await page.evaluate(() => { const c = BB.roomClaim(); BB.state.room.items.find(i => i.pillow && i.id !== c.truth).use(); });
+  expect(await faces()).toEqual([null, 'bunny']);
+});
+
+test('dialog names: speakers get a name line, narration and the wall scratch do not', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  const info = () => page.evaluate(() => { const { speaker, name } = BB.dialogInfo(); return [speaker, name]; });
+  // is anything really written on the name line? (the strip above the words, right of the portrait)
+  const written = () => page.evaluate(async () => {
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const d = document.getElementById('game').getContext('2d').getImageData(78 * 3, 133 * 3, 90, 15).data;
+    return new Set(Array.from({ length: d.length / 4 }, (_, i) => d.slice(i * 4, i * 4 + 3).join())).size > 1;
+  });
+  const next = () => page.evaluate(async () => {
+    const from = BB.dialogInfo().line;
+    while (BB.dialogInfo().line === from) { BB.press('KeyZ'); await new Promise(r => requestAnimationFrame(r)); }
+  });
+  const examine = id => page.evaluate(id => { BB.state.room.items.find(i => i.id === id).use(); }, id);
+  await page.goto(url + '?seed=1&room=teaparty');
+  await waitRoom(page, 'teaparty');
+  expect(await info()).toEqual([null, null]);
+  expect(await written()).toBe(false);
+  await skip(page);
+  for (const [id, who] of [['girlA', 'vivi'], ['girlB', 'mara']]) {
+    await examine(id);
+    expect(await info()).toEqual([null, null]);
+    await next();
+    expect(await info()).toEqual([who, who.toUpperCase()]);
+    expect(await written()).toBe(true);
+    await skip(page);
+  }
+  await page.evaluate(() => BB.goto('floor2'));
+  await waitRoom(page, 'floor2');
+  expect(await written()).toBe(false);
+  await next(); await next();
+  expect(await info()).toEqual(['bunny', 'BUNNY']);
+  expect(await written()).toBe(true);
+  await skip(page);
+  await examine('wallnote');
+  expect(await info()).toEqual(['note', null]);
+  expect(errors).toEqual([]);
+});
