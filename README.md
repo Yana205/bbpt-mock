@@ -20,7 +20,7 @@ It is a **test instrument** for the GDD's open questions, not the final game:
 - **Rooms & cheats** – jump to room, +petal, clear dolls, unlock doors, reveal truth (red dot on the honest door/chest).
 - **Trust & tells / Tell lab / Petals / Combat / Player / Palette** – every number in the GDD.
 
-Any config key works as a URL param. `?room=lab` boots straight into the lab. A `?seed=` link opens with the rail hidden (playtest mode).
+Any config key works as a URL param. `?room=lab` boots straight into the lab. A `?seed=` link opens with the rail hidden (playtest mode). The itch.io build rolls a new seed for every run unless the link has `?seed=`; the testbed keeps the seed in the rail.
 
 **Playtest mode is clean by design:** object labels appear only when the player is near them, and the floor caption, rule line, flow strip, and room tabs are designer-only. The first tell of a run lingers longer (`firstTellMs`, default 900 ms) — the teach is visual, no tutorial text.
 

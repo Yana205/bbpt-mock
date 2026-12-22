@@ -597,7 +597,7 @@ test('tea party: the sprite HEAD reaches the cups — standing in FRONT of the t
   await waitRoom(page, 'teaparty');
   await skip(page);
   await meetVivi(page);
-  await useAt(page, 107, 112); // feet well below the table edge; only the head is near CUP L
+  await useAt(page, 112, 128); // the closest she can get from the front; only the head is near CUP L
   await page.waitForFunction(() => BB.dialogOpen());
   await skip(page);
   await waitRoom(page, 'floor1'); // the drink fired
@@ -915,4 +915,135 @@ test('dialog text is 24px and every line fits the box, longest claims included',
   const long = await page.evaluate(() => BB.wrapDialog('It was never a stairway. The steps climb into the dark and set you back down here.').length);
   expect(long).toBe(3);
   expect(n).toBeGreaterThan(25);
+});
+
+const walk = async (page, key, ms) => {
+  await page.keyboard.down(key); await page.waitForTimeout(ms); await page.keyboard.up(key);
+};
+const me = page => page.evaluate(() => ({ x: BB.state.player.x, y: BB.state.player.y }));
+
+test('tea party: the table is solid from every side, and she can walk around it to both cups and both girls', async ({ page }) => {
+  await page.goto(url + '?seed=1&room=teaparty&speed=240');
+  await waitRoom(page, 'teaparty');
+  await skip(page);
+  const put = (x, y) => page.evaluate(([x, y]) => BB.teleport(x, y), [x, y]);
+  await put(155, 160); await walk(page, 'ArrowUp', 400);
+  expect((await me(page)).y + 14).toBeGreaterThanOrEqual(141);      // from the front: feet stay below the table legs
+  await put(155, 84); await walk(page, 'ArrowDown', 400);
+  expect((await me(page)).y + 14).toBeLessThanOrEqual(108);         // from behind
+  await put(31, 112); await walk(page, 'ArrowRight', 500);
+  expect((await me(page)).x + 10).toBeLessThanOrEqual(80);          // from the left
+  await put(290, 112); await walk(page, 'ArrowLeft', 500);
+  expect((await me(page)).x).toBeGreaterThanOrEqual(239);           // from the right
+  // with the real keys only: from the front, round the left chair, to the back of the table
+  await put(155, 150);
+  await walk(page, 'ArrowLeft', 700); await walk(page, 'ArrowUp', 500); await walk(page, 'ArrowRight', 500);
+  const back = await me(page);
+  expect(back.x).toBeGreaterThan(80); expect(back.y + 14).toBeLessThanOrEqual(108);
+  // every spot she needs is on free floor and answers
+  const reach = await page.evaluate(() => {
+    const out = {}, s = { x: 80, y: 108, w: 159, h: 33 };
+    for (const it of BB.state.room.items) out[it.id] = false;
+    window.calls = null;
+    const real = {}; for (const it of BB.state.room.items) { real[it.id] = it.use; it.use = () => { window.calls = it.id; }; }
+    return new Promise(async done => {
+      const frame = () => new Promise(r => requestAnimationFrame(r));
+      for (let x = 20; x < 300; x += 12) for (const y of [90, 128, 150]) {
+        const feet = y + 14; if (x + 10 > s.x && x < s.x + s.w && feet > s.y && feet < s.y + s.h) continue;
+        BB.teleport(x, y); window.calls = null; BB.press('KeyZ'); await frame(); await frame();
+        if (window.calls) out[window.calls] = true;
+      }
+      done(out);
+    });
+  });
+  expect(reach).toEqual({ girlA: true, girlB: true, left: true, right: true, bunny: true });
+});
+
+test('tea party: behind the table she is drawn behind it, in front she is drawn over it', async ({ page }) => {
+  await page.goto(url + '?seed=1&room=teaparty');
+  await waitRoom(page, 'teaparty');
+  await skip(page);
+  await page.waitForFunction(() => BB.state.fade === 0);   // the room has finished fading in
+  const clothChanged = async (x, y) => page.evaluate(async ([x, y]) => {
+    const cv = document.getElementById('game'), k = cv.width / 320, frame = () => new Promise(r => requestAnimationFrame(r));
+    // a strip of tablecloth right of the plate and the teapot, clear of any glow box
+    const grab = () => cv.getContext('2d').getImageData(158 * k, 104 * k, 10 * k, 14 * k).data.join();
+    BB.teleport(20, 150); await frame(); await frame(); const empty = grab();
+    BB.teleport(x, y); await frame(); await frame(); return grab() !== empty;
+  }, [x, y]);
+  expect(await clothChanged(152, 92)).toBe(false);   // feet behind the table: the cloth hides her
+  expect(await clothChanged(152, 128)).toBe(true);   // feet in front of it: she hides the cloth
+});
+
+test('labels: the name of the thing in reach is drawn after the girl, inside the picture', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.order = [];
+    const P = CanvasRenderingContext2D.prototype, img = P.drawImage, txt = P.fillText;
+    P.drawImage = function (im) { window.order.push('img'); return img.apply(this, arguments); };
+    P.fillText = function (t, x, y) { window.order.push({ t, x, y, w: this.measureText(t).width }); return txt.apply(this, arguments); };
+  });
+  await page.goto(url + '?seed=1&skipIntro=1');
+  await waitRoom(page, 'floor1');
+  await skip(page);
+  const check = async (x, y, text) => {
+    const o = await page.evaluate(async ([x, y]) => {
+      const frame = () => new Promise(r => requestAnimationFrame(r));
+      BB.teleport(x, y); await frame(); window.order = []; await frame(); return window.order;
+    }, [x, y]);
+    const i = o.findIndex(e => e.t === text);
+    expect(i, text).toBeGreaterThan(-1);
+    expect(o.slice(i).includes('img'), text + ' has nothing drawn over it').toBe(false);
+    expect(o[i].x).toBeGreaterThanOrEqual(0); expect(o[i].x + o[i].w).toBeLessThanOrEqual(320); expect(o[i].y).toBeGreaterThanOrEqual(8);
+  };
+  const clear = async () => {   // and it never covers the girl herself
+    const { o, g } = await page.evaluate(() => ({ o: window.order.filter(e => e.t).pop(), g: BB.girlBox() }));
+    const hit = o.x < g.x + g.w && o.x + o.w > g.x && o.y - 6 < g.y + g.h && o.y > g.y;
+    expect(hit, o.t + ' covers the girl').toBe(false);
+  };
+  const go = async room => { await page.evaluate(r => BB.goto(r), room); await waitRoom(page, room); await skip(page); };
+  await check(155, 26, 'EXIT (locked)'); await clear();
+  await check(155, 33, 'EXIT (locked)'); await clear();
+  await check(67, 84, 'PILLOW L'); await clear();
+  await check(235, 100, 'PLUSH'); await clear();
+  await go('floor2');
+  await check(62, 30, 'RABBIT DOOR'); await clear();
+  await check(150, 72, 'WALL SCRATCH'); await clear();
+  await go('floor3');
+  await check(244, 30, 'STAIRS'); await clear();
+  await check(70, 90, 'MIRROR'); await clear();
+  await go('teaparty');
+  await check(112, 128, 'CUP L'); await clear();
+  await check(150, 128, 'VIVI'); await clear();
+});
+
+test('focus: she stops walking when the window loses focus or Cmd swallows the keyup', async ({ page }) => {
+  await page.goto(url + '?seed=1&room=teaparty');
+  await waitRoom(page, 'teaparty');
+  await skip(page);
+  const stops = async (start, leave) => {
+    await page.evaluate(() => BB.teleport(20, 150));
+    await page.evaluate(start);
+    await page.waitForTimeout(150);
+    expect((await me(page)).x).toBeGreaterThan(20);        // she really was walking
+    await page.evaluate(leave); await page.waitForTimeout(50);
+    const a = await me(page); await page.waitForTimeout(200);
+    expect(await me(page)).toEqual(a);
+  };
+  const right = () => { dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight', key: 'ArrowRight' })); };
+  await stops(right, () => { dispatchEvent(new Event('blur')); });
+  await stops(right, () => { dispatchEvent(new KeyboardEvent('keyup', { code: 'MetaLeft', key: 'Meta' })); });
+  await stops(right, () => { dispatchEvent(new Event('contextmenu')); });
+  await page.evaluate(() => BB.teleport(20, 150)); await page.evaluate(right); await page.waitForTimeout(150);
+  expect((await me(page)).x).toBeGreaterThan(20);          // and the keys work again afterwards
+});
+
+test('seed: the shipped game rolls a new run each time, a ?seed= link and the testbed stay repeatable', async ({ page }) => {
+  const runs = async (query, n) => {
+    await page.goto(url + query); await waitRoom(page, 'title');
+    return page.evaluate(n => { const out = []; for (let i = 0; i < n; i++) { BB.state.busy = false; BB.resetRun(); out.push(BB.seed()); } return out; }, n);
+  };
+  const shipped = await runs('?release=1', 6);
+  expect(new Set(shipped).size).toBe(6);
+  expect(new Set(await runs('', 3))).toEqual(new Set([1]));
+  expect(new Set(await runs('?release=1&seed=7', 3))).toEqual(new Set([7]));
 });
