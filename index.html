@@ -241,6 +241,7 @@ if(m!=='designer')a.className='app pt norail'+(rel?' rel':'');})();</script>
   <details><summary>Player &amp; text</summary>
     <div class="row"><label>Move speed px/s</label><input type="number" data-cfg="speed" step="5"></div>
     <div class="row"><label>Interact range px</label><input type="number" data-cfg="reach"></div>
+    <div class="row"><label>Narration look</label><select data-cfg="faces"><option value="girl">girl's face</option><option value="none">no face</option><option value="names">girl's face + speaker names</option></select></div>
     <div class="row"><label>Text chars / s</label><input type="number" data-cfg="textSpeed" step="5"></div>
   </details>
   <details open><summary>Sound &amp; music</summary>
@@ -350,7 +351,7 @@ const DEF={mode:'playtest',seed:1,timeScale:1,skipIntro:false,release:false,
  labClaims:10,labLie:0.5,labPetals:false,
  petals:3,punishDolls:2,scareMs:600,
  combat:true,dolls:3,dollSpeed:28,dollHp:1,shotSpeed:170,atkCd:380,knock:18,hurtCd:900,flee:'free',
- speed:60,reach:14,textSpeed:40,
+ speed:60,reach:14,textSpeed:40,faces:'girl',
  sprChar:true,
  titleFont:'Silkscreen',titleColor:'#e0aab8',endTagline:'the torn notes remember more than you do',
  cInk:'#0e0a14',cPlum:'#241a3a',cMid:'#4a3a6b',cLilac:'#9a86c4',cPale:'#d9cfee',cRed:'#c8262e'};
@@ -1148,9 +1149,15 @@ function draw(){const room=G.room;
    The glitch tell on Boo: regular → earup + 1px shiver (no red wash — Yana 2026-08-30, the flip is enough) → back to regular when tellMs runs out. */
 const DLGPORT={vivi:{k:'portraitVivi',ox:0,oy:2},mara:{k:'portraitMara',ox:0,oy:3},bunny:{k:'portraitBunny',ox:7,oy:9}};
 const BOOPORT={reg:{k:'booReg',ox:-4,oy:-6},ear:{k:'booEar',ox:-5,oy:-8},sad:{k:'booSad',ox:0,oy:-4}};   // offsets = Figma frame positions relative to the box
-function drawDialog(){const bx=16,by=125,who=lineSpeaker(),mir=who==='mirror',hor=(!G.room||G.room.name!=='teaparty')&&!mir;
+/* narration look (CFG.faces): 'girl' = her portrait · 'none' = words only, on a plain strip · 'names' = her portrait, and real speakers get a name line.
+   Only the narrator (null) goes faceless: the wall scratch (speaker 'note') carries its tell on the portrait, so it always keeps one. */
+const NAMES={bunny:'BUNNY',vivi:'VIVI',mara:'MARA'};
+function dialogLook(){const who=lineSpeaker()||null;return{face:!(CFG.faces==='none'&&who===null),name:CFG.faces==='names'?NAMES[who]||null:null};}
+function drawDialog(){const look=dialogLook();const bx=16,by=125,who=lineSpeaker(),mir=who==='mirror',hor=(!G.room||G.room.name!=='teaparty')&&!mir;
  const box=mir?ART.earsBox:(hor?ART.horrorBox:ART.teaBox);
- if(box&&box.naturalWidth)ctx.drawImage(box,bx,by);else rect(bx,by,288,47,hor?CFG.cPlum:'#c2839a');
+ if(!look.face){   // the box art has a portrait plate painted in, so faceless narration gets its own plain strip instead of covering the art
+  rect(bx,by,288,47,hor?CFG.cInk:'#2a161d');rect(bx,by,288,1,hor?CFG.cMid:'#a35f75');rect(bx,by+46,288,1,hor?CFG.cMid:'#a35f75');}
+ else if(box&&box.naturalWidth)ctx.drawImage(box,bx,by);else rect(bx,by,288,47,hor?CFG.cPlum:'#c2839a');
  const faceTell=tellVis&&(CFG.tellType==='faceflip'||CFG.tellType==='redpixel');
  if(mir){
   /* the mirror speaks in pictures (Yana 2026-08-30): her own face wearing bunny ears, glitch-shivering,
@@ -1163,7 +1170,7 @@ function drawDialog(){const bx=16,by=125,who=lineSpeaker(),mir=who==='mirror',ho
   const im=ART[pm.k];
   if(im&&(im.naturalWidth||im.width)){const jx=faceTell?(Math.random()*2|0)-1:0,jy=faceTell?(Math.random()*2|0):0;   // glitch shiver: visual noise only, like the scare pixels
    ctx.drawImage(im,bx+pm.ox+jx,by+pm.oy+jy);}}
- else{
+ else if(look.face){
   const pm=DLGPORT[who]||{k:'portraitHero',ox:6,oy:10};
   const im=(hor?purpled(pm.k):null)||ART[pm.k];   // horror floors drain the tea portraits to the purple ramp
   if(im&&(im.naturalWidth||im.width)){const px=bx+pm.ox,py=by+pm.oy,w=im.naturalWidth||im.width,h=im.naturalHeight||im.height;
@@ -1171,14 +1178,15 @@ function drawDialog(){const bx=16,by=125,who=lineSpeaker(),mir=who==='mirror',ho
    else ctx.drawImage(im,px,py);}}
  const line=D.lines[D.i]||'';const shown=line.slice(0,Math.floor(D.shown));
  const gl=tellVis&&CFG.tellType==='textglitch';   // textglitch tell: the words shiver + bleed red instead of the face
- const inkCol=hor?CFG.cPale:'#2a161d';
+ const inkCol=hor?CFG.cPale:(look.face?'#2a161d':'#e0aab8');
  /* text at backing-pixel resolution: 16px Silkscreen (2× its native 8 — crisp) ≈ 5.3 logical px, proportional to the box instead of shouting over it */
  ctx.save();ctx.setTransform(1,0,0,1,0,0);
  ctx.font="16px 'Silkscreen',monospace";ctx.textAlign='left';ctx.fillStyle=gl?CFG.cRed:inkCol;
- const x0=(bx+62)*SS,x1=(bx+282)*SS,lh=24;
+ const x0=(bx+(look.face?62:18))*SS,x1=(bx+282)*SS,lh=24;
  /* vertically center the block: count wrapped lines of the FULL text once (stable while typing) */
  let nl=1,cx=x0;for(const w of line.split(' ')){const ww=ctx.measureText(w+' ').width;if(cx+ww>x1&&cx>x0){cx=x0;nl++;}cx+=ww;}
  let wx=x0,wy=(by+26)*SS+6-Math.min(3,nl-1)*lh/2;
+ if(look.name){ctx.fillStyle=hor?CFG.cLilac:'#663a49';ctx.fillText(look.name,x0,(by+12)*SS);ctx.fillStyle=gl?CFG.cRed:inkCol;}
  for(const w of shown.split(' ')){const ww=ctx.measureText(w+' ').width;if(wx+ww>x1&&wx>x0){wx=x0;wy+=lh;}if(wy>(by+44)*SS)break;ctx.fillText(w,wx+(gl?((Math.random()*2|0)-1)*SS:0),wy+(gl?(Math.random()*2|0)*SS:0));wx+=ww;}
  if(choiceLive()){
   /* the options sit on the box's bottom line: dim unpicked, bright picked with a pixel ▶; ←/→ + Z */
@@ -1215,7 +1223,7 @@ window.BB={cfg:CFG,state:G,session:S,goto,resetRun,summary,exportSession,scenari
  hold:(code,on)=>{keys[code]=on;},
  dialogOpen:()=>!!D,
  interlude:()=>G.lude?{text:G.lude.text,t:G.lude.t,dur:G.lude.dur}:null,
- dialogInfo:()=>D?{speaker:lineSpeaker()||null,line:D.lines[D.i],mood:D.mood||null,choices:D.choices||null,sel:D.sel}:null,
+ dialogInfo:()=>D?{speaker:lineSpeaker()||null,...dialogLook(),line:D.lines[D.i],mood:D.mood||null,choices:D.choices||null,sel:D.sel}:null,
  skipDialog:()=>{while(D){if(D.choices&&D.i===D.lines.length-1){D.shown=D.lines[D.i].length;break;}   // a choice waits for a real pick — skip stops on it
   D.shown=D.lines[D.i].length;D.i++;D.shown=0;if(D.i>=D.lines.length)endDialog();}},
  teleport:(x,y)=>{G.player.x=x;G.player.y=y;},
